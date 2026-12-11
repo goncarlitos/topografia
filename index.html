@@ -1,0 +1,205 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>¿Dónde estás?</title>
+<meta name="claude:search" content="Juego de orientación en terreno generado al azar. Ves un paisaje en primera persona y debes marcar en el mapa dónde estás y hacia qué dirección miras. Estilo de juego de deducción espacial, similar a GeoGuessr pero con relieve. Puntúa por distancia y ángulo en 5 rondas.">
+<style>
+:root{--bg:#f4f1ea;--fg:#1f2a2e;--card:#fff;--line:#d8d2c4;--acc:#2f7d6d;--acc2:#c2562b;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#14191b;--fg:#e6e9e8;--card:#1d2528;--line:#33403f;--acc:#5fbfa9;--acc2:#e8855a}}
+:root[data-theme="dark"]{--bg:#14191b;--fg:#e6e9e8;--card:#1d2528;--line:#33403f;--acc:#5fbfa9;--acc2:#e8855a}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font-family:system-ui,-apple-system,"Segoe UI",sans-serif}
+main{max-width:760px;margin:0 auto;padding:14px}
+h1{font-size:20px;margin:0}
+header{display:flex;justify-content:space-between;align-items:center;margin-bottom:10px}
+.pill{background:var(--card);border:1px solid var(--line);border-radius:99px;padding:4px 12px;font-size:13px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:10px;margin-bottom:12px}
+canvas{width:100%;display:block;border-radius:8px}
+#map{cursor:crosshair;aspect-ratio:1;max-width:420px;margin:0 auto}
+#view{aspect-ratio:64/30}
+.row{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:8px}
+input[type=range]{flex:1;min-width:140px;accent-color:var(--acc)}
+button{background:var(--acc);color:#fff;border:0;border-radius:8px;padding:10px 16px;font-size:15px;cursor:pointer}
+button:disabled{opacity:.4;cursor:default}
+button.sec{background:transparent;color:var(--acc);border:1px solid var(--acc)}
+#cover{text-align:center;padding:24px 4px}
+#cover h1{font-size:34px;letter-spacing:.5px;margin:8px 0 4px}
+#cover .sub{opacity:.75;margin:0 0 18px}
+#cover .how{text-align:left;max-width:520px;margin:0 auto 18px}
+#cover .how h2{font-size:16px;margin:0 0 6px}
+#cover .how ol{margin:0 0 10px;padding-left:20px;line-height:1.55;font-size:14.5px}
+#cover .how p{font-size:14px;line-height:1.5;margin:6px 0 0}
+#cover .big{font-size:18px;padding:12px 40px}
+.credit{font-size:12.5px;opacity:.7;margin-top:18px}
+#msg{font-size:14px;line-height:1.5;margin:6px 0 0}
+small{opacity:.7}
+</style>
+</head>
+<body>
+<main>
+<section id="cover">
+<div style="font-size:54px">🧭</div>
+<h1>¿Dónde estás?</h1>
+<p class="sub">Un juego de orientación y lectura del terreno</p>
+<div class="card how">
+<h2>Cómo se juega</h2>
+<ol>
+<li><b>Observa el paisaje.</b> Verás el terreno en primera persona desde un punto oculto: montañas, valles, agua y arena.</li>
+<li><b>Marca tu posición.</b> Toca el mapa (visto desde arriba, con el norte hacia arriba) donde crees estar.</li>
+<li><b>Indica hacia dónde miras.</b> Usa el deslizador de dirección: 0° es norte, 90° este, 180° sur y 270° oeste.</li>
+<li><b>Usa las curvas de nivel</b> para comparar las alturas del mapa con lo que ves: línea fina cada 20 m y línea gruesa con su cota cada 50 m.</li>
+<li><b>Confirma.</b> Verás tu respuesta en rojo y la real en amarillo.</li>
+</ol>
+<h2>Puntaje</h2>
+<p>Cada partida toma 50 rondas al azar de un total de 100. Cada ronda vale 10 puntos: hasta 5 por cercanía de posición y hasta 5 por acierto de dirección. Máximo total: 500. Con 90 casillas o 90° de error (o más), esa parte da 0.</p>
+</div>
+<button id="play" class="big">Jugar</button>
+<div class="credit">Creado por el Ing. Carlos Gonzales</div>
+</section>
+<div id="game" style="display:none">
+<header><h1>¿Dónde estás?</h1><div class="pill">Ronda <span id="r">1</span>/50 · <span id="s">0</span> pts</div></header>
+<div class="card"><canvas id="view" width="640" height="300"></canvas></div>
+<div class="card">
+<canvas id="map" width="768" height="768"></canvas>
+<div class="row"><label for="hd">Dirección:</label><input id="hd" type="range" min="0" max="359" value="0"><b id="hv">0° N</b></div>
+<div class="row"><button id="ok" disabled>Confirmar</button><button id="nx" style="display:none">Siguiente</button><button id="ct" class="sec" type="button">Curvas de nivel</button><small>Fina: cada 20 m · Gruesa con cota: cada 50 m</small></div>
+<p id="msg">Observa el relieve, toca el mapa donde crees estar y ajusta hacia dónde miras (0° = norte, arriba).</p>
+</div>
+<div class="credit" style="text-align:center">Creado por el Ing. Carlos Gonzales</div>
+</div>
+</main>
+<script>
+const N=256,vw=320,vh=300,FOV=Math.PI/2.2;
+const view=document.getElementById('view').getContext('2d'),map=document.getElementById('map'),mc=map.getContext('2d');
+const $=id=>document.getElementById(id);
+let H,C,round=1,score=0,pos,ang,guess=null,done=false;
+const bc=document.createElement('canvas');bc.width=bc.height=N;const bctx=bc.getContext('2d');let seg=null,labs=[],showC=false;
+function rng(s){return()=>{s|=0;s=s+0x6D2B79F5|0;let t=Math.imul(s^s>>>15,1|s);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}}
+function gen(sd){
+  const r=rng(sd*7919+13);H=new Float32Array(N*N);
+  let mx=0,mn=9;
+  for(let o=0;o<5;o++){
+    const f=3<<o,g=Array.from({length:f*f},r),a=Math.pow(.5,o);
+    for(let y=0;y<N;y++)for(let x=0;x<N;x++){
+      const u=x/N*f,v=y/N*f,x0=u|0,y0=v|0;let fx=u-x0,fy=v-y0;
+      fx=fx*fx*(3-2*fx);fy=fy*fy*(3-2*fy);
+      const q=(i,j)=>g[((y0+j)%f)*f+(x0+i)%f];
+      H[y*N+x]+=a*((q(0,0)*(1-fx)+q(1,0)*fx)*(1-fy)+(q(0,1)*(1-fx)+q(1,1)*fx)*fy);
+    }
+  }
+  for(const h of H){mx=Math.max(mx,h);mn=Math.min(mn,h)}
+  for(let i=0;i<H.length;i++)H[i]=Math.max(.28,(H[i]-mn)/(mx-mn))*70;
+  C=new Array(N*N);
+  const img=bctx.createImageData(N,N);
+  for(let y=0;y<N;y++)for(let x=0;x<N;x++){
+    const i=y*N+x,h=H[i]/70,sh=(H[i]-H[y*N+(x+1)%N])*.04+(H[i]-H[((y+1)%N)*N+x])*.04;
+    let c=h<=.285?[48,100,160]:h<.36?[214,200,140]:h<.55?[84,140,78]:h<.75?[130,120,100]:[240,240,245];
+    c=c.map(v=>Math.max(0,Math.min(255,v*(1+sh))));
+    C[i]=`rgb(${c[0]|0},${c[1]|0},${c[2]|0})`;
+    img.data.set([...c,255],i*4);
+  }
+  bctx.putImageData(img,0,0);seg=null;
+}
+function render(px,py,a){
+  const g=view,cam=H[(py|0)*N+(px|0)]+6;
+  const sk=g.createLinearGradient(0,0,0,vh);sk.addColorStop(0,'#5a8fc4');sk.addColorStop(.5,'#cfe3f1');sk.addColorStop(1,'#cfe3f1');
+  g.fillStyle=sk;g.fillRect(0,0,640,vh);
+  const cw=640/vw;
+  for(let x=0;x<vw;x++){
+    const b=a+(x/vw-.5)*FOV,dx=Math.sin(b),dy=-Math.cos(b);let ymin=vh;
+    for(let d=1;d<150;d+=d*.012+.35){
+      const fx=px+dx*d,fy=py+dy*d;if(fx<0||fy<0||fx>=N||fy>=N)break;const mx=fx|0,my=fy|0,i=my*N+mx;
+      const y=(cam-H[i])*230/d+vh*.42;
+      if(y<ymin){g.fillStyle=C[i];g.fillRect(x*cw,y,cw+.5,ymin-y);ymin=y}
+    }
+  }
+}
+function drawMap(){
+  mc.setTransform(3,0,0,3,0,0);mc.drawImage(bc,0,0);if(showC)contours();
+  const arrow=(p,a,col)=>{
+    mc.strokeStyle=col;mc.fillStyle=col;mc.lineWidth=2.5;
+    mc.beginPath();mc.moveTo(p.x,p.y);const ex=p.x+Math.sin(a)*22,ey=p.y-Math.cos(a)*22;mc.lineTo(ex,ey);mc.stroke();
+    mc.beginPath();mc.arc(p.x,p.y,4,0,7);mc.fill();
+    mc.beginPath();mc.moveTo(ex,ey);mc.lineTo(ex-Math.sin(a-.5)*8,ey+Math.cos(a-.5)*8);mc.lineTo(ex-Math.sin(a+.5)*8,ey+Math.cos(a+.5)*8);mc.fill();
+  };
+  if(guess)arrow(guess,$('hd').value*Math.PI/180,'#e8453c');
+  if(done)arrow(pos,ang,'#ffe14d');
+}
+function start(){
+  const sd=deck[round-1];gen(sd);const q=rng(sd*104729+5);for(let k=0;k<300;k++){pos={x:40+q()*176,y:40+q()*176};if(H[(pos.y|0)*N+(pos.x|0)]>=23.8)break}ang=q()*Math.PI*2;
+  guess=null;done=false;showC=false;$('ct').textContent='Curvas de nivel';$('hd').value=0;$('hd').disabled=false;upd();
+  $('ok').disabled=true;$('ok').style.display='';$('nx').style.display='none';
+  $('msg').textContent='Observa el relieve, toca el mapa donde crees estar y ajusta hacia dónde miras (0° = norte, arriba).';
+  $('r').textContent=round;render(pos.x,pos.y,ang);drawMap();
+}
+function upd(){const v=+$('hd').value,n=['N','NE','E','SE','S','SO','O','NO'][Math.round(v/45)%8];$('hv').textContent=v+'° '+n}
+map.addEventListener('click',e=>{
+  if(done)return;const r=map.getBoundingClientRect();
+  guess={x:(e.clientX-r.left)/r.width*N,y:(e.clientY-r.top)/r.height*N};
+  $('ok').disabled=false;drawMap();
+});
+$('hd').addEventListener('input',()=>{upd();drawMap()});
+$('ct').onclick=()=>{showC=!showC;$('ct').textContent=showC?'Ocultar curvas':'Curvas de nivel';drawMap()};
+function build(){
+  seg=[];labs=[];const lv=[];
+  for(let L=20;L<=500;L+=20)lv.push(L);
+  for(let L=50;L<=500;L+=50)if(L%20)lv.push(L);
+  const m=i=>(H[i]-19.6)*8;
+  for(let y=0;y<N-1;y++)for(let x=0;x<N-1;x++){
+    const i=y*N+x,a=m(i),b=m(i+1),d=m(i+N),c=m(i+N+1),lo=Math.min(a,b,c,d),hi=Math.max(a,b,c,d);
+    if(hi<=0)continue;
+    for(const L of lv){
+      if(L<lo||L>hi)continue;
+      const p=[];
+      const ed=(u,v,x1,y1,x2,y2)=>{if((u-L)*(v-L)<0){const t=(L-u)/(v-u);p.push(.5+x1+(x2-x1)*t,.5+y1+(y2-y1)*t)}};
+      ed(a,b,x,y,x+1,y);ed(b,c,x+1,y,x+1,y+1);ed(d,c,x,y+1,x+1,y+1);ed(a,d,x,y,x,y+1);
+      if(p.length>=4)seg.push([L,p[0],p[1],p[2],p[3]]);
+      if(p.length==8)seg.push([L,p[4],p[5],p[6],p[7]]);
+    }
+  }
+  for(const s of seg){
+    if(s[0]%50)continue;
+    const mx=(s[1]+s[3])/2,my=(s[2]+s[4])/2;
+    if(mx<8||my<6||mx>N-8||my>N-6)continue;
+    if(labs.every(l=>Math.hypot(l[1]-mx,l[2]-my)>(l[0]==s[0]?48:14)))labs.push([s[0],mx,my]);
+  }
+}
+function contours(){
+  if(!seg)build();
+  mc.lineCap='round';
+  for(const idx of [0,1]){
+    mc.beginPath();
+    for(const s of seg)if((s[0]%50==0)==!!idx){mc.moveTo(s[1],s[2]);mc.lineTo(s[3],s[4])}
+    mc.strokeStyle=idx?'rgba(90,40,10,.95)':'rgba(90,40,10,.6)';mc.lineWidth=idx?.9:.5;mc.stroke();
+  }
+  mc.font='bold 6px system-ui,sans-serif';mc.textAlign='center';mc.textBaseline='middle';mc.lineJoin='round';
+  for(const l of labs){mc.lineWidth=2;mc.strokeStyle='rgba(255,255,255,.85)';mc.strokeText(l[0],l[1],l[2]);mc.fillStyle='#5a280a';mc.fillText(l[0],l[1],l[2])}
+}
+$('ok').onclick=()=>{
+  done=true;$('hd').disabled=true;
+  const dist=Math.hypot(guess.x-pos.x,guess.y-pos.y);
+  let err=Math.abs(($('hd').value-ang*180/Math.PI)%360);if(err>180)err=360-err;
+  const p1=Math.round(Math.max(0,5*(1-dist/90))*10)/10,p2=Math.round(Math.max(0,5*(1-err/90))*10)/10;
+  score=Math.round((score+p1+p2)*10)/10;$('s').textContent=score;
+  $('msg').innerHTML=`Error de posición: <b>${dist.toFixed(0)}</b> casillas (+${p1} de 5). Error de dirección: <b>${err.toFixed(0)}°</b> (+${p2} de 5).<br><small>Rojo = tu respuesta, amarillo = la real.</small>`;
+  $('ok').style.display='none';$('nx').style.display='';
+  $('nx').textContent=round<50?'Siguiente':'Ver resultado final';drawMap();
+};
+$('nx').onclick=()=>{
+  if(round<50){round++;start();return}
+  $('msg').innerHTML=`<b>Partida terminada: ${score} de 500 puntos.</b>`;
+  $('nx').textContent='Jugar de nuevo';$('nx').onclick=()=>{round=1;score=0;$('s').textContent=0;$('nx').onclick=null;location.reload()};
+};
+let deck=[];
+$('play').onclick=()=>{
+  const all=Array.from({length:100},(_,i)=>i+1);
+  for(let i=all.length-1;i>0;i--){const j=Math.random()*(i+1)|0;[all[i],all[j]]=[all[j],all[i]]}
+  deck=all.slice(0,50);round=1;score=0;$('s').textContent=0;
+  $('cover').style.display='none';$('game').style.display='';start();
+};
+</script>
+</body>
+</html>
